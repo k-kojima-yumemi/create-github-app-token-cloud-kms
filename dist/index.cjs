@@ -62986,7 +62986,7 @@ var require_package3 = __commonJS({
   "node_modules/google-auth-library/package.json"(exports2, module2) {
     module2.exports = {
       name: "google-auth-library",
-      version: "11.3.4",
+      version: "11.4.1",
       author: "Google Inc.",
       description: "Google APIs Authentication Client Library for Node.js",
       engines: {
@@ -63407,6 +63407,15 @@ var require_oauth2client = __commonJS({
       ClientAuthentication2["ClientSecretBasic"] = "ClientSecretBasic";
       ClientAuthentication2["None"] = "None";
     })(ClientAuthentication || (exports2.ClientAuthentication = ClientAuthentication = {}));
+    var DEFAULT_ENDPOINTS = {
+      tokenInfoUrl: "https://oauth2.googleapis.com/tokeninfo",
+      oauth2AuthBaseUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+      oauth2TokenUrl: "https://oauth2.googleapis.com/token",
+      oauth2RevokeUrl: "https://oauth2.googleapis.com/revoke",
+      oauth2FederatedSignonPemCertsUrl: "https://www.googleapis.com/oauth2/v1/certs",
+      oauth2FederatedSignonJwkCertsUrl: "https://www.googleapis.com/oauth2/v3/certs",
+      oauth2IapPublicKeyUrl: "https://www.gstatic.com/iap/verify/public_key"
+    };
     var OAuth2Client = class _OAuth2Client extends authclient_1.AuthClient {
       redirectUri;
       certificateCache = {};
@@ -63441,13 +63450,7 @@ var require_oauth2client = __commonJS({
         this._clientSecret = options.clientSecret || options.client_secret;
         this.redirectUri = options.redirectUri || options.redirect_uris?.[0];
         this.endpoints = {
-          tokenInfoUrl: "https://oauth2.googleapis.com/tokeninfo",
-          oauth2AuthBaseUrl: "https://accounts.google.com/o/oauth2/v2/auth",
-          oauth2TokenUrl: "https://oauth2.googleapis.com/token",
-          oauth2RevokeUrl: "https://oauth2.googleapis.com/revoke",
-          oauth2FederatedSignonPemCertsUrl: "https://www.googleapis.com/oauth2/v1/certs",
-          oauth2FederatedSignonJwkCertsUrl: "https://www.googleapis.com/oauth2/v3/certs",
-          oauth2IapPublicKeyUrl: "https://www.gstatic.com/iap/verify/public_key",
+          ...DEFAULT_ENDPOINTS,
           ...options.endpoints
         };
         this.clientAuthentication = options.clientAuthentication || ClientAuthentication.ClientSecretPost;
@@ -63470,6 +63473,17 @@ var require_oauth2client = __commonJS({
        */
       static DEFAULT_MAX_TOKEN_LIFETIME_SECS_ = 86400;
       /**
+       * Returns the configured endpoint URL for the given key, failing closed if a
+       * non-default universe is configured without an explicit override.
+       */
+      getEndpoint(key) {
+        const url = this.endpoints[key].toString();
+        if (this.universeDomain !== authclient_1.DEFAULT_UNIVERSE && url === DEFAULT_ENDPOINTS[key].toString()) {
+          throw new RangeError(`Default ${key} endpoint is not supported in universes other than ${authclient_1.DEFAULT_UNIVERSE}. Provide an explicit options.endpoints.${key} override.`);
+        }
+        return url;
+      }
+      /**
        * Generates URL for consent page landing.
        * @param opts Options.
        * @return URL to consent page.
@@ -63484,7 +63498,7 @@ var require_oauth2client = __commonJS({
         if (Array.isArray(opts.scope)) {
           opts.scope = opts.scope.join(" ");
         }
-        const rootUrl = this.endpoints.oauth2AuthBaseUrl.toString();
+        const rootUrl = this.getEndpoint("oauth2AuthBaseUrl");
         return rootUrl + "?" + querystring.stringify(opts);
       }
       generateCodeVerifier() {
@@ -63509,13 +63523,13 @@ var require_oauth2client = __commonJS({
       getToken(codeOrOptions, callback) {
         const options = typeof codeOrOptions === "string" ? { code: codeOrOptions } : codeOrOptions;
         if (callback) {
-          this.getTokenAsync(options).then((r2) => callback(null, r2.tokens, r2.res), (e2) => callback(e2, null, e2.response));
+          void this.getTokenAsync(options).then((r2) => callback(null, r2.tokens, r2.res), (e2) => callback(e2, null, e2.response));
         } else {
           return this.getTokenAsync(options);
         }
       }
       async getTokenAsync(options) {
-        const url = this.endpoints.oauth2TokenUrl.toString();
+        const url = this.getEndpoint("oauth2TokenUrl");
         const headers = new Headers();
         const values = {
           client_id: options.client_id || this._clientId,
@@ -63574,7 +63588,7 @@ var require_oauth2client = __commonJS({
         if (!refreshToken) {
           throw new Error("No refresh token is set.");
         }
-        const url = this.endpoints.oauth2TokenUrl.toString();
+        const url = this.getEndpoint("oauth2TokenUrl");
         const data = {
           refresh_token: refreshToken,
           client_id: this._clientId,
@@ -63607,7 +63621,7 @@ var require_oauth2client = __commonJS({
       }
       refreshAccessToken(callback) {
         if (callback) {
-          this.refreshAccessTokenAsync().then((r2) => callback(null, r2.credentials, r2.res), callback);
+          void this.refreshAccessTokenAsync().then((r2) => callback(null, r2.credentials, r2.res), callback);
         } else {
           return this.refreshAccessTokenAsync();
         }
@@ -63621,7 +63635,7 @@ var require_oauth2client = __commonJS({
       }
       getAccessToken(callback) {
         if (callback) {
-          this.getAccessTokenAsync().then((r2) => callback(null, r2.token, r2.res), callback);
+          void this.getAccessTokenAsync().then((r2) => callback(null, r2.token, r2.res), callback);
         } else {
           return this.getAccessTokenAsync();
         }
@@ -63723,26 +63737,29 @@ var require_oauth2client = __commonJS({
        * @param token The existing token to be revoked.
        */
       getRevokeTokenURL(token) {
-        const url = new URL(this.endpoints.oauth2RevokeUrl);
+        const url = new URL(this.getEndpoint("oauth2RevokeUrl"));
         url.searchParams.append("token", token);
         return url;
       }
       revokeToken(token, callback) {
+        if (callback) {
+          void this.revokeTokenAsync(token).then((r2) => callback(null, r2), callback);
+        } else {
+          return this.revokeTokenAsync(token);
+        }
+      }
+      async revokeTokenAsync(token) {
         const opts = {
           ..._OAuth2Client.RETRY_CONFIG,
           url: this.getRevokeTokenURL(token).toString(),
           method: "POST"
         };
         authclient_1.AuthClient.setMethodName(opts, "revokeToken");
-        if (callback) {
-          this.transporter.request(opts).then((r2) => callback(null, r2), callback);
-        } else {
-          return this.transporter.request(opts);
-        }
+        return this.transporter.request(opts);
       }
       revokeCredentials(callback) {
         if (callback) {
-          this.revokeCredentialsAsync().then((res) => callback(null, res), callback);
+          void this.revokeCredentialsAsync().then((res) => callback(null, res), callback);
         } else {
           return this.revokeCredentialsAsync();
         }
@@ -63758,7 +63775,7 @@ var require_oauth2client = __commonJS({
       }
       request(opts, callback) {
         if (callback) {
-          this.requestAsync(opts).then((r2) => callback(null, r2), (e2) => {
+          void this.requestAsync(opts).then((r2) => callback(null, r2), (e2) => {
             return callback(e2, e2.response);
           });
         } else {
@@ -63767,7 +63784,17 @@ var require_oauth2client = __commonJS({
       }
       async requestAsync(opts, reAuthRetried = false) {
         try {
-          const r2 = await this.getRequestMetadataAsync();
+          let requestUrl;
+          if (this.universeDomain !== authclient_1.DEFAULT_UNIVERSE && (opts.url || opts.baseURL)) {
+            const rawUrl = (opts.url || "").toString();
+            try {
+              const parsed = opts.baseURL ? new URL(rawUrl, opts.baseURL.toString()) : new URL(rawUrl);
+              requestUrl = `${parsed.origin}/`;
+            } catch {
+              requestUrl = rawUrl || opts.baseURL?.toString();
+            }
+          }
+          const r2 = await this.getRequestMetadataAsync(requestUrl);
           opts.headers = gaxios_1.Gaxios.mergeHeaders(opts.headers);
           this.addUserProjectAndAuthHeaders(opts.headers, r2.headers);
           if (this.apiKey) {
@@ -63801,7 +63828,7 @@ var require_oauth2client = __commonJS({
           throw new Error("This method accepts an options object as the first parameter, which includes the idToken, audience, and maxExpiry.");
         }
         if (callback) {
-          this.verifyIdTokenAsync(options).then((r2) => callback(null, r2), callback);
+          void this.verifyIdTokenAsync(options).then((r2) => callback(null, r2), callback);
         } else {
           return this.verifyIdTokenAsync(options);
         }
@@ -63810,8 +63837,9 @@ var require_oauth2client = __commonJS({
         if (!options.idToken) {
           throw new Error("The verifyIdToken method requires an ID Token");
         }
+        const audience = options.audience ?? this._clientId;
         const response = await this.getFederatedSignonCertsAsync();
-        const login = await this.verifySignedJwtWithCertsAsync(options.idToken, response.certs, options.audience, this.issuers, options.maxExpiry);
+        const login = await this.verifySignedJwtWithCertsAsync(options.idToken, response.certs, audience, this.issuers, options.maxExpiry);
         return login;
       }
       /**
@@ -63829,7 +63857,7 @@ var require_oauth2client = __commonJS({
             "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
             authorization: `Bearer ${accessToken}`
           },
-          url: this.endpoints.tokenInfoUrl.toString()
+          url: this.getEndpoint("tokenInfoUrl")
         });
         const info = Object.assign({
           expiry_date: (/* @__PURE__ */ new Date()).getTime() + data.expires_in * 1e3,
@@ -63841,7 +63869,7 @@ var require_oauth2client = __commonJS({
       }
       getFederatedSignonCerts(callback) {
         if (callback) {
-          this.getFederatedSignonCertsAsync().then((r2) => callback(null, r2.certs, r2.res), callback);
+          void this.getFederatedSignonCertsAsync().then((r2) => callback(null, r2.certs, r2.res), callback);
         } else {
           return this.getFederatedSignonCertsAsync();
         }
@@ -63906,7 +63934,7 @@ var require_oauth2client = __commonJS({
       }
       getIapPublicKeys(callback) {
         if (callback) {
-          this.getIapPublicKeysAsync().then((r2) => callback(null, r2.pubkeys, r2.res), callback);
+          void this.getIapPublicKeysAsync().then((r2) => callback(null, r2.pubkeys, r2.res), callback);
         } else {
           return this.getIapPublicKeysAsync();
         }
@@ -64956,7 +64984,14 @@ var require_getCredentials = __commonJS({
         if (!privateKey || !clientEmail) {
           throw new errorWithCode_1.ErrorWithCode("private_key and client_email are required.", "MISSING_CREDENTIALS");
         }
-        return { privateKey, clientEmail };
+        const credentials = { privateKey, clientEmail };
+        if (body.private_key_id !== void 0) {
+          credentials.privateKeyId = body.private_key_id;
+        }
+        if (body.universe_domain !== void 0) {
+          credentials.universeDomain = body.universe_domain;
+        }
+        return credentials;
       }
     };
     var PemCredentialsProvider = class {
@@ -65020,6 +65055,7 @@ var require_tokenHandler = __commonJS({
     exports2.TokenHandler = void 0;
     var getToken_1 = require_getToken();
     var getCredentials_1 = require_getCredentials();
+    var authclient_1 = require_authclient();
     var TokenHandler = class {
       /** The cached access token. */
       token;
@@ -65049,6 +65085,12 @@ var require_tokenHandler = __commonJS({
           this.tokenOptions.key = credentials.privateKey;
           this.tokenOptions.email = credentials.clientEmail;
           this.tokenOptions.iss = this.tokenOptions.iss || credentials.clientEmail;
+          if (!this.tokenOptions.universeDomain && credentials.universeDomain) {
+            this.tokenOptions.universeDomain = credentials.universeDomain;
+          }
+        }
+        if (this.tokenOptions.universeDomain && this.tokenOptions.universeDomain !== authclient_1.DEFAULT_UNIVERSE) {
+          throw new RangeError(`GoogleToken is not supported in universes other than ${authclient_1.DEFAULT_UNIVERSE}.`);
         }
       }
       /**
@@ -65299,6 +65341,15 @@ var require_jwtaccess = __commonJS({
         if (cachedToken && cachedToken.expiration - now > this.eagerRefreshThresholdMillis) {
           return new Headers(cachedToken.headers);
         }
+        return this.mintToken(url, additionalClaims, scopes).headers;
+      }
+      /**
+       * Signs a fresh self-signed JWT and updates the cache.
+       *
+       * @internal
+       */
+      mintToken(url, additionalClaims, scopes) {
+        const key = this.getCachedKey(url, scopes);
         const iat = Math.floor(Date.now() / 1e3);
         const exp = _JWTAccess.getExpirationTime(iat);
         let defaultClaims;
@@ -65333,11 +65384,12 @@ var require_jwtaccess = __commonJS({
         const payload = Object.assign(defaultClaims, additionalClaims);
         const signedJWT = jws.sign({ header, payload, secret: this.key });
         const headers = new Headers({ authorization: `Bearer ${signedJWT}` });
+        const expiryDate = exp * 1e3;
         this.cache.set(key, {
-          expiration: exp * 1e3,
+          expiration: expiryDate,
           headers
         });
-        return headers;
+        return { token: signedJWT, expiryDate, headers };
       }
       /**
        * Returns an expiration time for the JWT token.
@@ -65370,7 +65422,7 @@ var require_jwtaccess = __commonJS({
       }
       fromStream(inputStream, callback) {
         if (callback) {
-          this.fromStreamAsync(inputStream).then(() => callback(), callback);
+          void this.fromStreamAsync(inputStream).then(() => callback(), callback);
         } else {
           return this.fromStreamAsync(inputStream);
         }
@@ -65408,6 +65460,7 @@ var require_jwtclient = __commonJS({
     var jwtaccess_1 = require_jwtaccess();
     var oauth2client_1 = require_oauth2client();
     var authclient_1 = require_authclient();
+    var util_1 = require_util12();
     var JWT = class _JWT extends oauth2client_1.OAuth2Client {
       email;
       keyFile;
@@ -65419,9 +65472,14 @@ var require_jwtclient = __commonJS({
       subject;
       gtoken;
       additionalClaims;
+      /**
+       * Whether to use self-signed JWTs when scopes are set. Ignored in
+       * non-default universes, where self-signed JWTs are always used.
+       */
       useJWTAccessWithScope;
       defaultServicePath;
       access;
+      hasExplicitUniverseDomain;
       /**
        * JWT service account credentials.
        *
@@ -65438,6 +65496,7 @@ var require_jwtclient = __commonJS({
         this.scopes = options.scopes;
         this.subject = options.subject;
         this.additionalClaims = options.additionalClaims;
+        this.hasExplicitUniverseDomain = !!(0, util_1.originalOrCamelOptions)(options).get("universe_domain");
         this.credentials = { refresh_token: "jwt-placeholder", expiry_date: 1 };
       }
       /**
@@ -65448,7 +65507,54 @@ var require_jwtclient = __commonJS({
       createScoped(scopes) {
         const jwt = new _JWT(this);
         jwt.scopes = scopes;
+        jwt.hasExplicitUniverseDomain = this.hasExplicitUniverseDomain;
         return jwt;
+      }
+      assertNoDomainWideDelegationInNonDefaultUniverse() {
+        if (this.subject && this.universeDomain !== authclient_1.DEFAULT_UNIVERSE) {
+          throw new RangeError(`Service Account user is configured for the credential. Domain-wide delegation is not supported in universes other than ${authclient_1.DEFAULT_UNIVERSE}.`);
+        }
+      }
+      assertNoIdTokenInNonDefaultUniverse() {
+        if (this.universeDomain !== authclient_1.DEFAULT_UNIVERSE) {
+          throw new RangeError(`ServiceAccountCredentials does not support getting an ID token in universes other than ${authclient_1.DEFAULT_UNIVERSE}.`);
+        }
+      }
+      get hasTargetAudience() {
+        return Boolean(this.additionalClaims && "target_audience" in this.additionalClaims && this.additionalClaims.target_audience);
+      }
+      getEffectiveUrl(url) {
+        return this.defaultServicePath ? `https://${this.defaultServicePath}/` : url ?? void 0;
+      }
+      applyCredentialUniverseDomain(universeDomain) {
+        if (!this.hasExplicitUniverseDomain && universeDomain) {
+          this.universeDomain = universeDomain;
+        }
+      }
+      async ensureKeyLoaded(jsonOnly = false) {
+        if (this.key || !this.keyFile) {
+          return;
+        }
+        if (jsonOnly && !this.keyFile.endsWith(".json")) {
+          return;
+        }
+        const creds = await (0, getCredentials_1.getCredentials)(this.keyFile);
+        this.key = creds.privateKey;
+        this.keyId = this.keyId || creds.privateKeyId;
+        this.email = this.email || creds.clientEmail;
+        this.applyCredentialUniverseDomain(creds.universeDomain);
+      }
+      getJwtAccess() {
+        if (!this.access) {
+          this.access = new jwtaccess_1.JWTAccess(this.email, this.key, this.keyId, this.eagerRefreshThresholdMillis);
+        }
+        return this.access;
+      }
+      async requestAsync(opts, reAuthRetried = false) {
+        if (!this.apiKey) {
+          await this.ensureKeyLoaded(true);
+        }
+        return super.requestAsync(opts, reAuthRetried);
       }
       /**
        * Obtains the metadata to be sent with the request.
@@ -65456,13 +65562,14 @@ var require_jwtclient = __commonJS({
        * @param url the URI being authorized.
        */
       async getRequestMetadataAsync(url) {
-        url = this.defaultServicePath ? `https://${this.defaultServicePath}/` : url;
-        const useSelfSignedJWT = !this.hasUserScopes() && url || this.useJWTAccessWithScope && this.hasAnyScopes() || this.universeDomain !== authclient_1.DEFAULT_UNIVERSE;
-        if (this.subject && this.universeDomain !== authclient_1.DEFAULT_UNIVERSE) {
-          throw new RangeError(`Service Account user is configured for the credential. Domain-wide delegation is not supported in universes other than ${authclient_1.DEFAULT_UNIVERSE}`);
+        url = this.getEffectiveUrl(url);
+        if (!this.apiKey && (url || this.hasAnyScopes() || this.universeDomain !== authclient_1.DEFAULT_UNIVERSE)) {
+          await this.ensureKeyLoaded(true);
         }
+        const useSelfSignedJWT = !this.hasUserScopes() && url || this.useJWTAccessWithScope && this.hasAnyScopes() || this.universeDomain !== authclient_1.DEFAULT_UNIVERSE;
+        this.assertNoDomainWideDelegationInNonDefaultUniverse();
         if (!this.apiKey && useSelfSignedJWT) {
-          if (this.additionalClaims && this.additionalClaims.target_audience) {
+          if (this.hasTargetAudience) {
             const { tokens } = await this.refreshToken();
             return {
               headers: this.addSharedMetadataHeaders(new Headers({
@@ -65470,9 +65577,8 @@ var require_jwtclient = __commonJS({
               }))
             };
           } else {
-            if (!this.access) {
-              this.access = new jwtaccess_1.JWTAccess(this.email, this.key, this.keyId, this.eagerRefreshThresholdMillis);
-            }
+            await this.ensureKeyLoaded();
+            const access2 = this.getJwtAccess();
             let scopes;
             if (this.hasUserScopes()) {
               scopes = this.scopes;
@@ -65480,7 +65586,7 @@ var require_jwtclient = __commonJS({
               scopes = this.defaultScopes;
             }
             const useScopes = this.useJWTAccessWithScope || this.universeDomain !== authclient_1.DEFAULT_UNIVERSE;
-            const headers = await this.access.getRequestHeaders(
+            const headers = await access2.getRequestHeaders(
               url ?? void 0,
               this.additionalClaims,
               // Scopes take precedent over audience for signing,
@@ -65501,6 +65607,9 @@ var require_jwtclient = __commonJS({
        * @param targetAudience the audience for the fetched ID token.
        */
       async fetchIdToken(targetAudience) {
+        await this.ensureKeyLoaded(true);
+        this.assertNoDomainWideDelegationInNonDefaultUniverse();
+        this.assertNoIdTokenInNonDefaultUniverse();
         const gtoken = new googleToken_1.GoogleToken({
           iss: this.email,
           sub: this.subject,
@@ -65508,7 +65617,8 @@ var require_jwtclient = __commonJS({
           keyFile: this.keyFile,
           key: this.key,
           additionalClaims: { target_audience: targetAudience },
-          transporter: this.transporter
+          transporter: this.transporter,
+          universeDomain: this.universeDomain
         });
         await gtoken.getToken({
           forceRefresh: true
@@ -65539,7 +65649,7 @@ var require_jwtclient = __commonJS({
       }
       authorize(callback) {
         if (callback) {
-          this.authorizeAsync().then((r2) => callback(null, r2), callback);
+          void this.authorizeAsync().then((r2) => callback(null, r2), callback);
         } else {
           return this.authorizeAsync();
         }
@@ -65551,8 +65661,10 @@ var require_jwtclient = __commonJS({
         }
         this.credentials = result.tokens;
         this.credentials.refresh_token = "jwt-placeholder";
-        this.key = this.gtoken.googleTokenOptions?.key;
-        this.email = this.gtoken.googleTokenOptions?.iss;
+        if (this.gtoken) {
+          this.key = this.gtoken.googleTokenOptions?.key;
+          this.email = this.gtoken.googleTokenOptions?.iss;
+        }
         return result.tokens;
       }
       /**
@@ -65561,6 +65673,21 @@ var require_jwtclient = __commonJS({
        * @private
        */
       async refreshTokenNoCache() {
+        await this.ensureKeyLoaded(this.universeDomain === authclient_1.DEFAULT_UNIVERSE);
+        if (this.universeDomain !== authclient_1.DEFAULT_UNIVERSE) {
+          this.assertNoDomainWideDelegationInNonDefaultUniverse();
+          if (this.hasTargetAudience) {
+            this.assertNoIdTokenInNonDefaultUniverse();
+          }
+          const { token: token2, expiryDate } = this.getJwtAccess().mintToken(this.getEffectiveUrl(), this.additionalClaims, this.hasUserScopes() ? this.scopes : this.defaultScopes);
+          const tokens2 = {
+            access_token: token2,
+            token_type: "Bearer",
+            expiry_date: expiryDate
+          };
+          this.emit("tokens", tokens2);
+          return { res: null, tokens: tokens2 };
+        }
         const gtoken = this.createGToken();
         const token = await gtoken.getToken({
           forceRefresh: this.isTokenExpiring()
@@ -65586,7 +65713,8 @@ var require_jwtclient = __commonJS({
             keyFile: this.keyFile,
             key: this.key,
             additionalClaims: this.additionalClaims,
-            transporter: this.transporter
+            transporter: this.transporter,
+            universeDomain: this.universeDomain
           });
         }
         return this.gtoken;
@@ -65614,11 +65742,11 @@ var require_jwtclient = __commonJS({
         this.keyId = json.private_key_id;
         this.projectId = json.project_id;
         this.quotaProjectId = json.quota_project_id;
-        this.universeDomain = json.universe_domain || this.universeDomain;
+        this.applyCredentialUniverseDomain(json.universe_domain);
       }
       fromStream(inputStream, callback) {
         if (callback) {
-          this.fromStreamAsync(inputStream).then(() => callback(), callback);
+          void this.fromStreamAsync(inputStream).then(() => callback(), callback);
         } else {
           return this.fromStreamAsync(inputStream);
         }
@@ -65715,7 +65843,7 @@ var require_refreshclient = __commonJS({
       async fetchIdToken(targetAudience) {
         const opts = {
           ..._UserRefreshClient.RETRY_CONFIG,
-          url: this.endpoints.oauth2TokenUrl,
+          url: this.getEndpoint("oauth2TokenUrl"),
           method: "POST",
           data: new URLSearchParams({
             client_id: this._clientId,
@@ -65760,7 +65888,7 @@ var require_refreshclient = __commonJS({
       }
       fromStream(inputStream, callback) {
         if (callback) {
-          this.fromStreamAsync(inputStream).then(() => callback(), callback);
+          void this.fromStreamAsync(inputStream).then(() => callback(), callback);
         } else {
           return this.fromStreamAsync(inputStream);
         }
@@ -65884,7 +66012,6 @@ var require_impersonated = __commonJS({
        * @returns A {@link SignBlobResponse} denoting the keyID and signedBlob in base64 string
        */
       async sign(blobToSign) {
-        await this.sourceClient.getAccessToken();
         const name = `projects/-/serviceAccounts/${this.targetPrincipal}`;
         const u = `${this.endpoint}/v1/${name}:signBlob`;
         const body = {
@@ -65908,7 +66035,6 @@ var require_impersonated = __commonJS({
        */
       async refreshToken() {
         try {
-          await this.sourceClient.getAccessToken();
           const name = "projects/-/serviceAccounts/" + this.targetPrincipal;
           const u = `${this.endpoint}/v1/${name}:generateAccessToken`;
           const body = {
@@ -65957,7 +66083,6 @@ var require_impersonated = __commonJS({
        * @return an OpenID Connect ID token
        */
       async fetchIdToken(targetAudience, options) {
-        await this.sourceClient.getAccessToken();
         const name = `projects/-/serviceAccounts/${this.targetPrincipal}`;
         const u = `${this.endpoint}/v1/${name}:generateIdToken`;
         const body = {
@@ -68275,10 +68400,23 @@ var require_gdchclient = __commonJS({
         const encodedSignature = this.base64UrlEncode(signature);
         return `${signingInput}.${encodedSignature}`;
       }
+      isHostOrSubdomain(hostname, domain) {
+        return hostname === domain || hostname.endsWith(`.${domain}`);
+      }
       async requestAsync(opts, retry = false) {
         if (this.caCertPath && !opts.agent) {
           const url = (opts.url || "").toString();
-          if (!url.includes("googleapis.com") && !url.includes("google.com")) {
+          let isPublicGoogleHost = false;
+          if (url || opts.baseURL) {
+            try {
+              const parsedUrl = opts.baseURL ? new URL(url, opts.baseURL.toString()) : new URL(url);
+              const hostname = parsedUrl.hostname.toLowerCase().replace(/\.$/, "");
+              isPublicGoogleHost = !this.isHostOrSubdomain(hostname, "gdch.google.com") && !this.isHostOrSubdomain(hostname, "gdc.google.com") && (this.isHostOrSubdomain(hostname, "googleapis.com") || this.isHostOrSubdomain(hostname, "google.com"));
+            } catch {
+              isPublicGoogleHost = false;
+            }
+          }
+          if (!isPublicGoogleHost) {
             opts.agent = await this.getCaAgent();
           }
         }
@@ -68410,6 +68548,7 @@ var require_googleauth = __commonJS({
        * A pending {@link AuthClient}. Used for concurrent {@link GoogleAuth.getClient} calls.
        */
       #pendingAuthClient = null;
+      #loadedJsonContent = /* @__PURE__ */ new WeakMap();
       /**
        * Scopes populated by the client library by default. We differentiate between
        * these and user defined scopes when deciding whether to use a self-signed JWT.
@@ -68473,9 +68612,9 @@ var require_googleauth = __commonJS({
        *
        * @returns Promise that resolves with project id (or `null`)
        */
-      async getProjectIdOptional() {
+      async getProjectIdOptional(pendingCredential) {
         try {
-          return await this.getProjectId();
+          return await this.getProjectIdAsync(pendingCredential);
         } catch (e2) {
           if (e2 instanceof Error && e2.message === exports2.GoogleAuthExceptionMessages.NO_PROJECT_ID_FOUND) {
             return null;
@@ -68495,13 +68634,19 @@ var require_googleauth = __commonJS({
        *
        * @returns projectId
        */
-      async findAndCacheProjectId() {
+      async findAndCacheProjectId(pendingCredential) {
         let projectId = null;
+        let activeCredential = pendingCredential || this.cachedCredential || void 0;
         projectId ||= await this.getProductionProjectId();
-        projectId ||= await this.getFileProjectId();
+        if (!projectId) {
+          if (!activeCredential && !this.keyFilename) {
+            activeCredential = await this._tryGetApplicationCredentialsFromEnvironmentVariable({ ...this.clientOptions }, false);
+          }
+          projectId ||= await this.getFileProjectId(activeCredential);
+        }
         projectId ||= await this.getDefaultServiceProjectId();
         projectId ||= await this.getGCEProjectId();
-        projectId ||= await this.getExternalAccountClientProjectId();
+        projectId ||= await this.getExternalAccountClientProjectId(activeCredential);
         if (projectId) {
           this._cachedProjectId = projectId;
           return projectId;
@@ -68509,12 +68654,15 @@ var require_googleauth = __commonJS({
           throw new Error(exports2.GoogleAuthExceptionMessages.NO_PROJECT_ID_FOUND);
         }
       }
-      async getProjectIdAsync() {
+      async getProjectIdAsync(pendingCredential) {
         if (this._cachedProjectId) {
           return this._cachedProjectId;
         }
         if (!this._findProjectIdPromise) {
-          this._findProjectIdPromise = this.findAndCacheProjectId();
+          this._findProjectIdPromise = this.findAndCacheProjectId(pendingCredential).catch((e2) => {
+            this._findProjectIdPromise = void 0;
+            throw e2;
+          });
         }
         return this._findProjectIdPromise;
       }
@@ -68551,8 +68699,12 @@ var require_googleauth = __commonJS({
         let universeDomain = (0, util_1.originalOrCamelOptions)(this.clientOptions).get("universe_domain");
         try {
           universeDomain ??= (await this.getClient()).universeDomain;
-        } catch {
-          universeDomain ??= authclient_1.DEFAULT_UNIVERSE;
+        } catch (e2) {
+          if (e2 instanceof Error && e2.message === exports2.GoogleAuthExceptionMessages.NO_ADC_FOUND) {
+            universeDomain = authclient_1.DEFAULT_UNIVERSE;
+          } else {
+            throw e2;
+          }
         }
         return universeDomain;
       }
@@ -68580,17 +68732,14 @@ var require_googleauth = __commonJS({
         if (this.cachedCredential) {
           return await this.#prepareAndCacheClient(this.cachedCredential, null);
         }
-        let credential;
-        credential = await this._tryGetApplicationCredentialsFromEnvironmentVariable(options);
-        if (credential) {
-          if (credential instanceof jwtclient_1.JWT) {
-            credential.scopes = this.scopes;
-          } else if (credential instanceof baseexternalclient_1.BaseExternalAccountClient) {
-            credential.scopes = this.getAnyScopes();
-          }
-          return await this.#prepareAndCacheClient(credential);
+        const mergedOptions = {
+          ...this.clientOptions,
+          ...options
+        };
+        if (options?.universeDomain && !options.universe_domain) {
+          delete mergedOptions.universe_domain;
         }
-        credential = await this._tryGetApplicationCredentialsFromWellKnownFile(options);
+        const credential = await this._tryGetApplicationCredentialsFromEnvironmentVariable(mergedOptions, false) || await this._tryGetApplicationCredentialsFromWellKnownFile(mergedOptions, false);
         if (credential) {
           if (credential instanceof jwtclient_1.JWT) {
             credential.scopes = this.scopes;
@@ -68600,15 +68749,19 @@ var require_googleauth = __commonJS({
           return await this.#prepareAndCacheClient(credential);
         }
         if (await this._checkIsGCE()) {
-          options.scopes = this.getAnyScopes();
-          return await this.#prepareAndCacheClient(new computeclient_1.Compute(options));
+          mergedOptions.scopes = this.getAnyScopes();
+          return await this.#prepareAndCacheClient(new computeclient_1.Compute(mergedOptions));
         }
         throw new Error(exports2.GoogleAuthExceptionMessages.NO_ADC_FOUND);
       }
       async #prepareAndCacheClient(credential, quotaProjectIdOverride = process.env["GOOGLE_CLOUD_QUOTA_PROJECT"] || null) {
-        const projectId = await this.getProjectIdOptional();
+        const projectId = await this.getProjectIdOptional(credential);
         if (quotaProjectIdOverride) {
           credential.quotaProjectId = quotaProjectIdOverride;
+        }
+        const loadedJson = this.#loadedJsonContent.get(credential);
+        if (loadedJson) {
+          this.jsonContent = loadedJson;
         }
         this.cachedCredential = credential;
         return { credential, projectId };
@@ -68632,13 +68785,13 @@ var require_googleauth = __commonJS({
        * @returns Promise that resolves with the OAuth2Client or null.
        * @api private
        */
-      async _tryGetApplicationCredentialsFromEnvironmentVariable(options) {
+      async _tryGetApplicationCredentialsFromEnvironmentVariable(options, cacheCredential = true) {
         const credentialsPath = process.env["GOOGLE_APPLICATION_CREDENTIALS"] || process.env["google_application_credentials"];
         if (!credentialsPath || credentialsPath.length === 0) {
           return null;
         }
         try {
-          return await this._getApplicationCredentialsFromFilePath(credentialsPath, options);
+          return await this._getApplicationCredentialsFromFilePath(credentialsPath, options, cacheCredential);
         } catch (e2) {
           if (e2 instanceof Error) {
             e2.message = `Unable to read the credential file specified by the GOOGLE_APPLICATION_CREDENTIALS environment variable: ${e2.message}`;
@@ -68651,7 +68804,7 @@ var require_googleauth = __commonJS({
        * @return Promise that resolves with the OAuth2Client or null.
        * @api private
        */
-      async _tryGetApplicationCredentialsFromWellKnownFile(options) {
+      async _tryGetApplicationCredentialsFromWellKnownFile(options, cacheCredential = true) {
         let configDir = process.env["CLOUDSDK_CONFIG"];
         if (!configDir) {
           if (this._isWindows()) {
@@ -68672,7 +68825,7 @@ var require_googleauth = __commonJS({
         if (!fs4.existsSync(location)) {
           return null;
         }
-        const client = await this._getApplicationCredentialsFromFilePath(location, options);
+        const client = await this._getApplicationCredentialsFromFilePath(location, options, cacheCredential);
         return client;
       }
       /**
@@ -68681,7 +68834,7 @@ var require_googleauth = __commonJS({
        * @returns Promise that resolves with the OAuth2Client
        * @api private
        */
-      async _getApplicationCredentialsFromFilePath(filePath, options = {}) {
+      async _getApplicationCredentialsFromFilePath(filePath, options = {}, cacheCredential = true) {
         if (!filePath || filePath.length === 0) {
           throw new Error("The file path is invalid.");
         }
@@ -68697,6 +68850,9 @@ var require_googleauth = __commonJS({
           throw err;
         }
         const readStream = fs4.createReadStream(filePath);
+        if (!cacheCredential) {
+          return this.fromStreamAsync(readStream, options, true, false);
+        }
         return (0, util_1.suppressAdcWarning)(() => this.fromStream(readStream, options));
       }
       /**
@@ -68726,8 +68882,10 @@ var require_googleauth = __commonJS({
           throw new RangeError(`Cannot extract target principal from ${json.service_account_impersonation_url}`);
         }
         const targetScopes = (this.scopes || json.scopes || this.defaultScopes) ?? [];
+        const endpoint = new URL(json.service_account_impersonation_url).origin;
         return new impersonated_1.Impersonated({
           ...json,
+          endpoint,
           sourceClient,
           targetPrincipal,
           targetScopes: Array.isArray(targetScopes) ? targetScopes : [targetScopes]
@@ -68841,7 +68999,7 @@ var require_googleauth = __commonJS({
           return this.fromStreamAsync(inputStream, options, isADC);
         }
       }
-      fromStreamAsync(inputStream, options, isADC = false) {
+      fromStreamAsync(inputStream, options, isADC = false, cacheCredential = true) {
         return new Promise((resolve, reject) => {
           if (!inputStream) {
             throw new Error("Must pass in a stream containing the Google auth settings.");
@@ -68851,7 +69009,15 @@ var require_googleauth = __commonJS({
             try {
               try {
                 const data = JSON.parse(chunks.join(""));
-                const r2 = isADC ? (0, util_1.suppressAdcWarning)(() => this._cacheClientFromJSON(data, options)) : this._cacheClientFromJSON(data, options);
+                const createClient = () => {
+                  if (cacheCredential) {
+                    return this._cacheClientFromJSON(data, options);
+                  }
+                  const client = (0, util_1.suppressFromJsonWarning)(() => this.fromJSON(data, options));
+                  this.#loadedJsonContent.set(client, data);
+                  return client;
+                };
+                const r2 = isADC ? (0, util_1.suppressAdcWarning)(createClient) : createClient();
                 return resolve(r2);
               } catch (err) {
                 if (!this.keyFilename)
@@ -68860,7 +69026,9 @@ var require_googleauth = __commonJS({
                   ...this.clientOptions,
                   keyFile: this.keyFilename
                 });
-                this.cachedCredential = client;
+                if (cacheCredential) {
+                  this.cachedCredential = client;
+                }
                 this.setGapicJWTValues(client);
                 return resolve(client);
               }
@@ -68923,9 +69091,10 @@ var require_googleauth = __commonJS({
        * Loads the project id from the GOOGLE_APPLICATION_CREDENTIALS json file.
        * @api private
        */
-      async getFileProjectId() {
-        if (this.cachedCredential) {
-          return this.cachedCredential.projectId;
+      async getFileProjectId(pendingCredential) {
+        const activeCredential = pendingCredential || this.cachedCredential;
+        if (activeCredential) {
+          return activeCredential.projectId;
         }
         if (this.keyFilename) {
           const creds = await this.getClient();
@@ -68933,7 +69102,10 @@ var require_googleauth = __commonJS({
             return creds.projectId;
           }
         }
-        const r2 = await this._tryGetApplicationCredentialsFromEnvironmentVariable();
+        if (pendingCredential === null) {
+          return null;
+        }
+        const r2 = await this._tryGetApplicationCredentialsFromEnvironmentVariable({ ...this.clientOptions }, false);
         if (r2) {
           return r2.projectId;
         } else {
@@ -68943,7 +69115,11 @@ var require_googleauth = __commonJS({
       /**
        * Gets the project ID from external account client if available.
        */
-      async getExternalAccountClientProjectId() {
+      async getExternalAccountClientProjectId(pendingCredential) {
+        const activeCredential = pendingCredential || this.cachedCredential;
+        if (activeCredential instanceof baseexternalclient_1.BaseExternalAccountClient) {
+          return await activeCredential.getProjectId();
+        }
         if (!this.jsonContent || this.jsonContent.type !== baseexternalclient_1.EXTERNAL_ACCOUNT_TYPE) {
           return null;
         }
@@ -69227,6 +69403,7 @@ var require_downscopedclient = __commonJS({
     var stream = require("stream");
     var authclient_1 = require_authclient();
     var sts = require_stscredentials();
+    var util_1 = require_util12();
     var STS_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:token-exchange";
     var STS_REQUEST_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:access_token";
     var STS_SUBJECT_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:access_token";
@@ -69236,7 +69413,11 @@ var require_downscopedclient = __commonJS({
       authClient;
       credentialAccessBoundary;
       cachedDownscopedAccessToken;
-      stsCredential;
+      get stsCredential() {
+        return new sts.StsCredentials({
+          tokenExchangeEndpoint: `https://sts.${this.universeDomain}/v1/token`
+        });
+      }
       /**
        * Instantiates a downscoped client object using the provided source
        * AuthClient and credential access boundary rules.
@@ -69271,9 +69452,9 @@ var require_downscopedclient = __commonJS({
             throw new Error("At least one permission should be defined in access boundary rules.");
           }
         }
-        this.stsCredential = new sts.StsCredentials({
-          tokenExchangeEndpoint: `https://sts.${this.universeDomain}/v1/token`
-        });
+        const explicitUniverseDomain = options instanceof authclient_1.AuthClient ? void 0 : (0, util_1.originalOrCamelOptions)(options).get("universe_domain");
+        this.universeDomain = explicitUniverseDomain || this.authClient.universeDomain || authclient_1.DEFAULT_UNIVERSE;
+        this.assertMatchingUniverseDomain();
         this.cachedDownscopedAccessToken = null;
       }
       /**
@@ -69316,7 +69497,7 @@ var require_downscopedclient = __commonJS({
       }
       request(opts, callback) {
         if (callback) {
-          this.requestAsync(opts).then((r2) => callback(null, r2), (e2) => {
+          void this.requestAsync(opts).then((r2) => callback(null, r2), (e2) => {
             return callback(e2, e2.response);
           });
         } else {
@@ -69352,6 +69533,12 @@ var require_downscopedclient = __commonJS({
         }
         return response;
       }
+      assertMatchingUniverseDomain() {
+        const sourceUniverse = this.authClient.universeDomain || authclient_1.DEFAULT_UNIVERSE;
+        if (sourceUniverse !== this.universeDomain) {
+          throw new RangeError(`Universe domain ${sourceUniverse} in source credentials does not match ${this.universeDomain} universe domain set for downscoped credentials.`);
+        }
+      }
       /**
        * Forces token refresh, even if unexpired tokens are currently cached.
        * GCP access tokens are retrieved from authclient object/source credential.
@@ -69360,7 +69547,9 @@ var require_downscopedclient = __commonJS({
        * @return A promise that resolves with the fresh downscoped access token.
        */
       async refreshAccessTokenAsync() {
+        this.assertMatchingUniverseDomain();
         const subjectToken = (await this.authClient.getAccessToken()).token;
+        this.assertMatchingUniverseDomain();
         const stsCredentialsOptions = {
           grantType: STS_GRANT_TYPE,
           requestedTokenType: STS_REQUEST_TOKEN_TYPE,
